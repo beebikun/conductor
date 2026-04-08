@@ -346,7 +346,6 @@
 				};
 			};
 			buildConfigurationList = 564A5101C844129075A52976 /* Build configuration list for PBXProject "Conductor" */;
-			compatibilityVersion = "Xcode 14.0";
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
 			knownRegions = (
@@ -360,6 +359,7 @@
 				5B891B5CD91BC295F139ED3C /* XCRemoteSwiftPackageReference "swift-markdown" */,
 			);
 			preferredProjectObjectVersion = 77;
+			productRefGroup = 90DB0DC41DFD7CB77107A730 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
@@ -531,7 +531,7 @@
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 9;
+				CURRENT_PROJECT_VERSION = 10;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -541,8 +541,9 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 4.1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.meria.conductor;
+				MARKETING_VERSION = 4.2.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.meria.conductor.remote;
+				PRODUCT_NAME = "Remote Conductor";
 				SDKROOT = macosx;
 				SWIFT_VERSION = 5.0;
 			};
@@ -556,7 +557,7 @@
 				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 9;
+				CURRENT_PROJECT_VERSION = 10;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -566,8 +567,9 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 4.1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.meria.conductor;
+				MARKETING_VERSION = 4.2.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.meria.conductor.remote;
+				PRODUCT_NAME = "Remote Conductor";
 				SDKROOT = macosx;
 				SWIFT_VERSION = 5.0;
 			};

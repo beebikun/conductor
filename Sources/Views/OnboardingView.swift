@@ -1,37 +1,38 @@
 import SwiftUI
 
-/// Full guided setup wizard for new users
-/// 6-step flow: Welcome → Node.js Check → CLI Install → Authentication → Safeguards → Shortcuts
+/// Remote SSH setup wizard for Remote Conductor
+/// 6-step flow: Welcome → Tailscale → SSH Connection → Remote CLI Check → Remote Auth → Shortcuts
 struct OnboardingView: View {
     @EnvironmentObject private var theme: ThemeEngine
     @AppStorage("hasCompletedOnboarding") private var hasCompletedOnboarding = false
     @State private var step = 0
 
-    // Detection state
-    @State private var nodeFound = false
-    @State private var nodeVersion: String?
-    @State private var cliFound = false
-    @State private var cliPath: String?
-    @State private var cliVersion: String?
-    @State private var isAuthenticated = false
-    @State private var testPassed = false
+    // Tailscale
+    @State private var tailscaleInstalled = false
+    @State private var tailscaleConnected = false
+    @State private var tailscaleStatus: String?
+    @State private var isCheckingTailscale = false
 
-    // Action state
-    @State private var isInstallingCLI = false
-    @State private var installOutput: String?
-    @State private var installError: String?
-    @State private var isRunningTest = false
-    @State private var testOutput: String?
+    // SSH config
+    @State private var sshHost: String = ""
+    @State private var sshUser: String = ""
+    @State private var sshRemotePath: String = "~"
+
+    // SSH test
+    @State private var sshTestPassed = false
+    @State private var isTesting = false
+    @State private var sshTestOutput: String?
+
+    // Remote CLI
+    @State private var remoteCLIFound = false
+    @State private var remoteCLIVersion: String?
+    @State private var isCheckingCLI = false
+    @State private var cliCheckOutput: String?
+
+    // Remote auth
+    @State private var remoteAuthOK = false
     @State private var isCheckingAuth = false
-
-    // Safeguards state
-    @State private var safeguardsInstalled = false
-    @State private var isInstallingSafeguards = false
-
-    // Confirmation state — explain before triggering system dialogs
-    @State private var showInstallConfirm = false
-    @State private var showAuthConfirm = false
-    @State private var showTestConfirm = false
+    @State private var authCheckOutput: String?
 
     private let totalSteps = 6
 
@@ -40,20 +41,19 @@ struct OnboardingView: View {
             Spacer()
 
             VStack(spacing: 32) {
-                // Step content
                 switch step {
                 case 0:
                     welcomeStep
                 case 1:
-                    nodeCheckStep
+                    tailscaleStep
                 case 2:
-                    cliInstallStep
+                    sshConnectionStep
                 case 3:
-                    authStep
+                    remoteCLIStep
                 case 4:
-                    safeguardsStep
+                    remoteAuthStep
                 default:
-                    shortcutsStep
+                    doneStep
                 }
 
                 // Navigation
@@ -66,7 +66,6 @@ struct OnboardingView: View {
 
                     Spacer()
 
-                    // Step dots
                     HStack(spacing: 6) {
                         ForEach(0..<totalSteps, id: \.self) { i in
                             Circle()
@@ -86,7 +85,6 @@ struct OnboardingView: View {
                             .disabled(!canAdvance)
                     } else {
                         Button("Get Started") {
-                            TemplateScaffolder.shared.scaffoldUserLevel()
                             hasCompletedOnboarding = true
                         }
                         .buttonStyle(.plain)
@@ -110,9 +108,7 @@ struct OnboardingView: View {
 
             Spacer()
 
-            // Skip button — only for users who know what they're doing
-            Button("Skip setup (I already have Claude CLI)") {
-                TemplateScaffolder.shared.scaffoldUserLevel()
+            Button("Skip setup") {
                 hasCompletedOnboarding = true
             }
             .buttonStyle(.plain)
@@ -122,49 +118,49 @@ struct OnboardingView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(theme.base)
-        .onAppear { runAllChecks() }
+        .onAppear { loadExistingConfig() }
     }
 
-    // MARK: - Step Navigation Logic
+    // MARK: - Navigation Logic
 
     private func canProceedFromStep(_ step: Int) -> Bool {
         switch step {
-        case 0: return true // Welcome — always
-        case 1: return nodeFound // Node.js must be found
-        case 2: return cliFound // CLI must be installed
-        case 3: return true // Auth is recommended but not blocking
-        case 4: return true // Safeguards recommended but not blocking
+        case 0: return true
+        case 1: return tailscaleConnected
+        case 2: return sshTestPassed
+        case 3: return remoteCLIFound
+        case 4: return true // auth recommended but not blocking
         default: return true
         }
     }
 
-    // MARK: - Step 1: Welcome
+    // MARK: - Step 0: Welcome
 
     private var welcomeStep: some View {
         VStack(spacing: 20) {
-            Image(systemName: "diamond.fill")
+            Image(systemName: "network")
                 .font(.system(size: 48))
                 .foregroundColor(theme.sky)
 
-            Text("Welcome to Conductor")
+            Text("Remote Conductor")
                 .font(.system(size: 24, weight: .semibold))
                 .foregroundColor(theme.bright)
 
-            Text("A native macOS interface for Claude Code.\nMulti-agent orchestration, context management,\nand a beautiful development experience.")
+            Text("Run Claude Code on a remote server via SSH.\nSame native macOS experience, but the CLI\nexecutes on your server instead of locally.")
                 .font(Typography.body)
-                .foregroundColor(theme.secondary)
+                .foregroundColor(theme.primary)
                 .multilineTextAlignment(.center)
                 .lineSpacing(4)
 
-            // What you'll need
             VStack(alignment: .leading, spacing: 8) {
-                Text("This setup will check for:")
+                Text("This setup will:")
                     .font(Typography.caption)
-                    .foregroundColor(theme.muted)
+                    .foregroundColor(theme.secondary)
 
-                requirementRow("Node.js", "Required to install Claude CLI", nodeFound)
-                requirementRow("Claude CLI", "The engine that powers Conductor", cliFound)
-                requirementRow("Anthropic Account", "API key or Claude Max subscription", isAuthenticated)
+                requirementRow("Tailscale", "VPN mesh network to reach your server", tailscaleConnected)
+                requirementRow("SSH Connection", "Configure and test SSH to your server", sshTestPassed)
+                requirementRow("Claude CLI", "Verify Claude CLI is installed on the server", remoteCLIFound)
+                requirementRow("Authentication", "Verify Claude is authenticated on the server", remoteAuthOK)
             }
             .padding(16)
             .background(theme.surface)
@@ -176,7 +172,7 @@ struct OnboardingView: View {
         HStack(spacing: 10) {
             Image(systemName: satisfied ? "checkmark.circle.fill" : "circle")
                 .font(.system(size: 14))
-                .foregroundColor(satisfied ? theme.sage : theme.muted.opacity(0.4))
+                .foregroundColor(satisfied ? theme.sage : theme.secondary.opacity(0.5))
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(name)
@@ -184,415 +180,113 @@ struct OnboardingView: View {
                     .foregroundColor(theme.primary)
                 Text(desc)
                     .font(Typography.caption)
-                    .foregroundColor(theme.muted)
+                    .foregroundColor(theme.secondary)
             }
 
             Spacer()
         }
     }
 
-    // MARK: - Step 2: Node.js Check
+    // MARK: - Step 1: Tailscale
 
-    private var nodeCheckStep: some View {
+    private var tailscaleStep: some View {
         VStack(spacing: 16) {
-            Image(systemName: nodeFound ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+            Image(systemName: tailscaleConnected ? "checkmark.circle.fill" : "network.badge.shield.half.filled")
                 .font(.system(size: 40))
-                .foregroundColor(nodeFound ? theme.sage : theme.amber)
+                .foregroundColor(tailscaleConnected ? theme.sage : theme.sky)
 
-            Text("Node.js")
+            Text("Tailscale")
                 .font(.system(size: 20, weight: .semibold))
                 .foregroundColor(theme.bright)
 
-            if nodeFound, let version = nodeVersion {
+            if tailscaleConnected {
                 VStack(spacing: 8) {
-                    Text("Installed")
+                    Text("Connected")
                         .font(Typography.body)
                         .foregroundColor(theme.sage)
 
-                    codeLabel(version)
-                }
-            } else {
-                VStack(spacing: 16) {
-                    Text("Node.js is required to install Claude CLI.")
-                        .font(Typography.body)
-                        .foregroundColor(theme.secondary)
-                        .multilineTextAlignment(.center)
-
-                    Text("Install Node.js from:")
-                        .font(Typography.caption)
-                        .foregroundColor(theme.muted)
-
-                    // Option 1: Official installer
-                    VStack(alignment: .leading, spacing: 8) {
-                        installOption(
-                            title: "Official Installer (Recommended)",
-                            detail: "Download from nodejs.org",
-                            action: {
-                                NSWorkspace.shared.open(URL(string: "https://nodejs.org")!)
-                            },
-                            buttonLabel: "Open nodejs.org"
-                        )
-
-                        Divider()
-                            .background(theme.separator)
-
-                        installOption(
-                            title: "Homebrew",
-                            detail: "If you have Homebrew installed",
-                            code: "brew install node"
-                        )
-                    }
-                    .padding(12)
-                    .background(theme.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-
-                    Button("Re-check") {
-                        detectNode()
-                    }
-                    .buttonStyle(.plain)
-                    .font(Typography.bodyBold)
-                    .foregroundColor(theme.sky)
-                }
-            }
-        }
-    }
-
-    // MARK: - Step 3: Claude CLI Install
-
-    private var cliInstallStep: some View {
-        VStack(spacing: 16) {
-            Image(systemName: cliFound ? "checkmark.circle.fill" : "arrow.down.circle")
-                .font(.system(size: 40))
-                .foregroundColor(cliFound ? theme.sage : theme.sky)
-
-            Text("Claude CLI")
-                .font(.system(size: 20, weight: .semibold))
-                .foregroundColor(theme.bright)
-
-            if cliFound {
-                VStack(spacing: 8) {
-                    Text("Installed")
-                        .font(Typography.body)
-                        .foregroundColor(theme.sage)
-
-                    if let path = cliPath {
-                        codeLabel(path)
-                    }
-                    if let version = cliVersion {
-                        Text("Version: \(version)")
-                            .font(Typography.caption)
-                            .foregroundColor(theme.muted)
-                    }
-                }
-            } else if isInstallingCLI {
-                VStack(spacing: 12) {
-                    ProgressView()
-                        .scaleEffect(0.8)
-                    Text("Installing Claude CLI...")
-                        .font(Typography.body)
-                        .foregroundColor(theme.secondary)
-                    Text("This may take a minute")
-                        .font(Typography.caption)
-                        .foregroundColor(theme.muted)
-                }
-            } else if let error = installError {
-                VStack(spacing: 12) {
-                    Text("Installation failed")
-                        .font(Typography.body)
-                        .foregroundColor(theme.rose)
-
-                    Text(error)
-                        .font(Typography.codeBlock)
-                        .foregroundColor(theme.rose.opacity(0.8))
-                        .padding(8)
-                        .background(theme.codeBackground)
-                        .clipShape(RoundedRectangle(cornerRadius: 4))
-                        .lineLimit(4)
-
-                    Text("Try installing manually:")
-                        .font(Typography.caption)
-                        .foregroundColor(theme.muted)
-
-                    codeLabel("npm install -g @anthropic-ai/claude-code")
-
-                    HStack(spacing: 12) {
-                        Button("Try Again") { installCLI() }
-                            .buttonStyle(.plain)
-                            .font(Typography.bodyBold)
-                            .foregroundColor(theme.sky)
-
-                        Button("Re-check") { detectCLI() }
-                            .buttonStyle(.plain)
-                            .font(Typography.bodyBold)
-                            .foregroundColor(theme.muted)
-                    }
-                }
-            } else if showInstallConfirm {
-                // Explain what's about to happen before doing it
-                systemActionCard(
-                    icon: "lock.shield",
-                    title: "Before we install",
-                    explanation: "Conductor will run this command to install the Claude CLI:",
-                    command: "npm install -g @anthropic-ai/claude-code",
-                    details: "macOS may ask for your password to install globally. This is normal — npm needs write access to your system's package directory.",
-                    confirmLabel: "Go Ahead",
-                    cancelLabel: "Cancel",
-                    onConfirm: {
-                        showInstallConfirm = false
-                        installCLI()
-                    },
-                    onCancel: { showInstallConfirm = false }
-                )
-            } else {
-                VStack(spacing: 16) {
-                    Text("Claude CLI powers everything in Conductor.\nLet's install it now.")
-                        .font(Typography.body)
-                        .foregroundColor(theme.secondary)
-                        .multilineTextAlignment(.center)
-
-                    codeLabel("npm install -g @anthropic-ai/claude-code")
-
-                    HStack(spacing: 12) {
-                        Button {
-                            showInstallConfirm = true
-                        } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: "arrow.down.circle.fill")
-                                Text("Install Now")
-                            }
-                            .font(Typography.bodyBold)
-                            .foregroundColor(theme.base)
-                            .padding(.horizontal, 20)
-                            .padding(.vertical, 8)
-                            .background(theme.sky)
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
-                        }
-                        .buttonStyle(.plain)
-
-                        Button("I'll install manually") {
-                            // Just let them re-check
-                        }
-                        .buttonStyle(.plain)
-                        .font(Typography.caption)
-                        .foregroundColor(theme.muted)
-                    }
-
-                    Button("Re-check") { detectCLI() }
-                        .buttonStyle(.plain)
-                        .font(Typography.caption)
-                        .foregroundColor(theme.muted)
-                }
-            }
-        }
-    }
-
-    // MARK: - Step 4: Authentication
-
-    private var authStep: some View {
-        VStack(spacing: 16) {
-            Image(systemName: isAuthenticated ? "checkmark.circle.fill" : "person.circle")
-                .font(.system(size: 40))
-                .foregroundColor(isAuthenticated ? theme.sage : theme.sky)
-
-            Text("Authentication")
-                .font(.system(size: 20, weight: .semibold))
-                .foregroundColor(theme.bright)
-
-            if isAuthenticated {
-                VStack(spacing: 8) {
-                    Text("Authenticated")
-                        .font(Typography.body)
-                        .foregroundColor(theme.sage)
-
-                    if testPassed {
-                        Text("Test prompt succeeded")
-                            .font(Typography.caption)
-                            .foregroundColor(theme.sage)
-                    }
-                }
-            } else if isCheckingAuth {
-                VStack(spacing: 12) {
-                    ProgressView()
-                        .scaleEffect(0.8)
-                    Text("Checking authentication...")
-                        .font(Typography.body)
-                        .foregroundColor(theme.secondary)
-                }
-            } else if isRunningTest {
-                VStack(spacing: 12) {
-                    ProgressView()
-                        .scaleEffect(0.8)
-                    Text("Running test prompt...")
-                        .font(Typography.body)
-                        .foregroundColor(theme.secondary)
-                    Text("Verifying Claude CLI works end-to-end")
-                        .font(Typography.caption)
-                        .foregroundColor(theme.muted)
-                }
-            } else if showAuthConfirm {
-                systemActionCard(
-                    icon: "terminal",
-                    title: "Opening Terminal",
-                    explanation: "Conductor will open the Terminal app and run:",
-                    command: "claude auth login",
-                    details: "This will open your browser to sign in with your Anthropic account. Your credentials are stored locally by the Claude CLI — Conductor never sees them.",
-                    confirmLabel: "Open Terminal",
-                    cancelLabel: "Cancel",
-                    onConfirm: {
-                        showAuthConfirm = false
-                        openTerminalWithCommand("claude auth login")
-                    },
-                    onCancel: { showAuthConfirm = false }
-                )
-            } else if showTestConfirm {
-                systemActionCard(
-                    icon: "play.circle",
-                    title: "Running a test prompt",
-                    explanation: "Conductor will send a simple test message to Claude to verify everything works:",
-                    command: "claude -p \"Reply with: Conductor setup successful\"",
-                    details: "This uses your API credits — it's a tiny request (a few cents at most). If macOS asks to allow a network connection, that's the CLI reaching Anthropic's servers.",
-                    confirmLabel: "Run Test",
-                    cancelLabel: "Cancel",
-                    onConfirm: {
-                        showTestConfirm = false
-                        runTestPrompt()
-                    },
-                    onCancel: { showTestConfirm = false }
-                )
-            } else {
-                VStack(spacing: 16) {
-                    Text("Claude CLI needs to be authenticated\nwith your Anthropic account.")
-                        .font(Typography.body)
-                        .foregroundColor(theme.secondary)
-                        .multilineTextAlignment(.center)
-
-                    VStack(alignment: .leading, spacing: 12) {
-                        authOption(
-                            title: "Claude Max / Pro Subscription",
-                            detail: "If you have a Claude subscription, authenticate via browser:",
-                            code: "claude auth login",
-                            buttonLabel: "Open Terminal to Authenticate",
-                            action: { showAuthConfirm = true }
-                        )
-
-                        Divider()
-                            .background(theme.separator)
-
-                        authOption(
-                            title: "API Key",
-                            detail: "If you have an Anthropic API key, set it as an environment variable:",
-                            code: "export ANTHROPIC_API_KEY=sk-ant-...",
-                            buttonLabel: nil,
-                            action: nil
-                        )
-                    }
-                    .padding(12)
-                    .background(theme.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-
-                    HStack(spacing: 12) {
-                        Button {
-                            showTestConfirm = true
-                        } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: "play.circle.fill")
-                                Text("Test Connection")
-                            }
-                            .font(Typography.bodyBold)
-                            .foregroundColor(theme.base)
-                            .padding(.horizontal, 20)
-                            .padding(.vertical, 8)
-                            .background(theme.sky)
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
-                        }
-                        .buttonStyle(.plain)
-
-                        Button("Re-check") { checkAuth() }
-                            .buttonStyle(.plain)
-                            .font(Typography.caption)
-                            .foregroundColor(theme.muted)
-                    }
-
-                    if let output = testOutput {
-                        Text(output)
+                    if let status = tailscaleStatus {
+                        Text(status)
                             .font(Typography.codeBlock)
-                            .foregroundColor(output.contains("Error") || output.contains("error") ? theme.rose : theme.sage)
+                            .foregroundColor(theme.sage)
                             .padding(8)
                             .background(theme.codeBackground)
                             .clipShape(RoundedRectangle(cornerRadius: 4))
                             .lineLimit(3)
                     }
                 }
-            }
-        }
-    }
-
-    // MARK: - Step 5: Safeguards
-
-    private var safeguardsStep: some View {
-        VStack(spacing: 16) {
-            Image(systemName: safeguardsInstalled ? "checkmark.shield.fill" : "shield.lefthalf.filled")
-                .font(.system(size: 40))
-                .foregroundColor(safeguardsInstalled ? theme.sage : theme.sky)
-
-            Text("Crash Safeguards")
-                .font(.system(size: 20, weight: .semibold))
-                .foregroundColor(theme.bright)
-
-            if safeguardsInstalled {
-                VStack(spacing: 8) {
-                    Text("Safeguards installed")
-                        .font(Typography.body)
-                        .foregroundColor(theme.sage)
-
-                    Text("Screenshot hook, binary deny rules, and quality rules are active.")
-                        .font(Typography.caption)
-                        .foregroundColor(theme.muted)
-                        .multilineTextAlignment(.center)
-                }
-            } else if isInstallingSafeguards {
-                VStack(spacing: 12) {
+            } else if isCheckingTailscale {
+                HStack(spacing: 8) {
                     ProgressView()
-                        .scaleEffect(0.8)
-                    Text("Installing safeguards...")
+                        .scaleEffect(0.7)
+                    Text("Checking Tailscale...")
                         .font(Typography.body)
-                        .foregroundColor(theme.secondary)
+                        .foregroundColor(theme.primary)
                 }
-            } else {
+            } else if !tailscaleInstalled {
                 VStack(spacing: 16) {
-                    Text("Protect Claude Code sessions from common crashes\ncaused by large images and binary files.")
+                    Text("Tailscale is required to connect\nto your remote server.")
                         .font(Typography.body)
-                        .foregroundColor(theme.secondary)
+                        .foregroundColor(theme.primary)
                         .multilineTextAlignment(.center)
 
                     VStack(alignment: .leading, spacing: 8) {
-                        safeguardRow(
-                            "camera.viewfinder",
-                            "Screenshot Hook",
-                            "Intercepts retina screenshots, resizes to safe dimensions, files into project"
-                        )
-                        safeguardRow(
-                            "nosign",
-                            "Binary Deny Rules",
-                            "Blocks video, audio, archives, and design files from being read into context"
-                        )
-                        safeguardRow(
-                            "doc.text",
-                            "Quality Rules",
-                            "Context management, session hygiene, and coding standards"
-                        )
+                        Text("Install Tailscale:")
+                            .font(Typography.caption)
+                            .foregroundColor(theme.secondary)
+
+                        codeLabel("brew install --cask tailscale")
+
+                        Text("Or download from the Mac App Store.")
+                            .font(Typography.caption)
+                            .foregroundColor(theme.secondary)
                     }
                     .padding(12)
                     .background(theme.surface)
                     .clipShape(RoundedRectangle(cornerRadius: 8))
 
+                    Button {
+                        checkTailscale()
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "arrow.clockwise")
+                            Text("Check Again")
+                        }
+                        .font(Typography.bodyBold)
+                        .foregroundColor(theme.base)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 8)
+                        .background(theme.sky)
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                    }
+                    .buttonStyle(.plain)
+                }
+            } else {
+                // Installed but not connected
+                VStack(spacing: 16) {
+                    Text("Tailscale is installed but not connected.\nOpen Tailscale and sign in.")
+                        .font(Typography.body)
+                        .foregroundColor(theme.primary)
+                        .multilineTextAlignment(.center)
+
+                    if let status = tailscaleStatus {
+                        Text(status)
+                            .font(Typography.codeBlock)
+                            .foregroundColor(theme.rose)
+                            .padding(8)
+                            .background(theme.codeBackground)
+                            .clipShape(RoundedRectangle(cornerRadius: 4))
+                            .lineLimit(3)
+                            .textSelection(.enabled)
+                    }
+
                     HStack(spacing: 12) {
                         Button {
-                            installSafeguards()
+                            NSWorkspace.shared.open(URL(string: "tailscale://")!)
                         } label: {
                             HStack(spacing: 6) {
-                                Image(systemName: "shield.lefthalf.filled")
-                                Text("Install Safeguards")
+                                Image(systemName: "arrow.up.forward.app")
+                                Text("Open Tailscale")
                             }
                             .font(Typography.bodyBold)
                             .foregroundColor(theme.base)
@@ -603,57 +297,302 @@ struct OnboardingView: View {
                         }
                         .buttonStyle(.plain)
 
-                        Button("Skip") {
-                            withAnimation { step += 1 }
+                        Button {
+                            checkTailscale()
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "arrow.clockwise")
+                                Text("Re-check")
+                            }
+                            .font(Typography.bodyBold)
+                            .foregroundColor(theme.sky)
                         }
                         .buttonStyle(.plain)
-                        .font(Typography.caption)
-                        .foregroundColor(theme.muted)
                     }
+                }
+            }
+        }
+        .onAppear { checkTailscale() }
+    }
 
-                    Text("Installs to ~/.claude/ — safe to re-run, never overwrites existing files.")
-                        .font(Typography.caption)
-                        .foregroundColor(theme.muted)
-                        .multilineTextAlignment(.center)
+    // MARK: - Step 2: SSH Connection
+
+    private var sshConnectionStep: some View {
+        VStack(spacing: 16) {
+            Image(systemName: sshTestPassed ? "checkmark.circle.fill" : "link.circle")
+                .font(.system(size: 40))
+                .foregroundColor(sshTestPassed ? theme.sage : theme.sky)
+
+            Text("SSH Connection")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundColor(theme.bright)
+
+            if sshTestPassed {
+                VStack(spacing: 8) {
+                    Text("Connected")
+                        .font(Typography.body)
+                        .foregroundColor(theme.sage)
+
+                    codeLabel("\(sshUser)@\(sshHost)")
+
+                    if sshRemotePath != "~" {
+                        Text("Working directory: \(sshRemotePath)")
+                            .font(Typography.caption)
+                            .foregroundColor(theme.secondary)
+                    }
+                }
+            } else {
+                Text("Enter your remote server details.\nMake sure SSH key auth is set up (no password prompt).")
+                    .font(Typography.body)
+                    .foregroundColor(theme.primary)
+                    .multilineTextAlignment(.center)
+
+                VStack(alignment: .leading, spacing: 12) {
+                    fieldRow(label: "Host", placeholder: "server.example.com", text: $sshHost)
+                    fieldRow(label: "User", placeholder: "ubuntu", text: $sshUser)
+                    fieldRow(label: "Path", placeholder: "~ (default)", text: $sshRemotePath)
+                }
+                .padding(16)
+                .background(theme.surface)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+
+                if isTesting {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                            .scaleEffect(0.7)
+                        Text("Testing SSH connection...")
+                            .font(Typography.body)
+                            .foregroundColor(theme.primary)
+                    }
+                } else {
+                    Button {
+                        testSSHConnection()
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "bolt.fill")
+                            Text("Test Connection")
+                        }
+                        .font(Typography.bodyBold)
+                        .foregroundColor(theme.base)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 8)
+                        .background(!sshHost.isEmpty && !sshUser.isEmpty ? theme.sky : theme.muted.opacity(0.3))
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(sshHost.isEmpty || sshUser.isEmpty)
+                }
+
+                if let output = sshTestOutput {
+                    Text(output)
+                        .font(Typography.codeBlock)
+                        .foregroundColor(output.contains("Error") || output.contains("error") || output.contains("timed out") ? theme.rose : theme.sage)
+                        .padding(8)
+                        .background(theme.codeBackground)
+                        .clipShape(RoundedRectangle(cornerRadius: 4))
+                        .lineLimit(4)
+                        .textSelection(.enabled)
                 }
             }
         }
     }
 
-    private func safeguardRow(_ icon: String, _ title: String, _ detail: String) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: icon)
-                .font(.system(size: 14))
-                .foregroundColor(theme.sky)
-                .frame(width: 20)
+    private func fieldRow(label: String, placeholder: String, text: Binding<String>) -> some View {
+        HStack(spacing: 12) {
+            Text(label)
+                .font(Typography.bodyBold)
+                .foregroundColor(theme.primary)
+                .frame(width: 40, alignment: .trailing)
 
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title)
-                    .font(Typography.bodyBold)
-                    .foregroundColor(theme.primary)
-                Text(detail)
-                    .font(Typography.caption)
-                    .foregroundColor(theme.muted)
-            }
-
-            Spacer()
+            TextField(placeholder, text: text)
+                .textFieldStyle(.plain)
+                .font(Typography.codeBlock)
+                .foregroundColor(theme.bright)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(theme.codeBackground)
+                .clipShape(RoundedRectangle(cornerRadius: 4))
         }
     }
 
-    private func installSafeguards() {
-        isInstallingSafeguards = true
-        Task {
-            SafeguardsManager.shared.installGlobally()
-            await MainActor.run {
-                isInstallingSafeguards = false
-                safeguardsInstalled = true
+    // MARK: - Step 2: Remote CLI Check
+
+    private var remoteCLIStep: some View {
+        VStack(spacing: 16) {
+            Image(systemName: remoteCLIFound ? "checkmark.circle.fill" : "terminal")
+                .font(.system(size: 40))
+                .foregroundColor(remoteCLIFound ? theme.sage : theme.sky)
+
+            Text("Remote Claude CLI")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundColor(theme.bright)
+
+            if remoteCLIFound {
+                VStack(spacing: 8) {
+                    Text("Found on server")
+                        .font(Typography.body)
+                        .foregroundColor(theme.sage)
+
+                    if let version = remoteCLIVersion {
+                        codeLabel(version)
+                    }
+                }
+            } else if isCheckingCLI {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .scaleEffect(0.7)
+                    Text("Checking for Claude CLI on \(sshHost)...")
+                        .font(Typography.body)
+                        .foregroundColor(theme.primary)
+                }
+            } else {
+                VStack(spacing: 16) {
+                    Text("Claude CLI must be installed on the remote server.")
+                        .font(Typography.body)
+                        .foregroundColor(theme.primary)
+                        .multilineTextAlignment(.center)
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Install on the server:")
+                            .font(Typography.caption)
+                            .foregroundColor(theme.secondary)
+
+                        codeLabel("ssh \(sshUser)@\(sshHost)")
+                        codeLabel("npm install -g @anthropic-ai/claude-code")
+                    }
+                    .padding(12)
+                    .background(theme.surface)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+
+                    Button {
+                        checkRemoteCLI()
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "arrow.clockwise")
+                            Text("Check Again")
+                        }
+                        .font(Typography.bodyBold)
+                        .foregroundColor(theme.base)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 8)
+                        .background(theme.sky)
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                    }
+                    .buttonStyle(.plain)
+
+                    if let output = cliCheckOutput {
+                        Text(output)
+                            .font(Typography.codeBlock)
+                            .foregroundColor(theme.rose)
+                            .padding(8)
+                            .background(theme.codeBackground)
+                            .clipShape(RoundedRectangle(cornerRadius: 4))
+                            .lineLimit(3)
+                            .textSelection(.enabled)
+                    }
+                }
             }
         }
+        .onAppear { if !remoteCLIFound { checkRemoteCLI() } }
     }
 
-    // MARK: - Step 6: Shortcuts
+    // MARK: - Step 3: Remote Auth
 
-    private var shortcutsStep: some View {
+    private var remoteAuthStep: some View {
+        VStack(spacing: 16) {
+            Image(systemName: remoteAuthOK ? "checkmark.circle.fill" : "person.circle")
+                .font(.system(size: 40))
+                .foregroundColor(remoteAuthOK ? theme.sage : theme.sky)
+
+            Text("Remote Authentication")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundColor(theme.bright)
+
+            if remoteAuthOK {
+                VStack(spacing: 8) {
+                    Text("Authenticated")
+                        .font(Typography.body)
+                        .foregroundColor(theme.sage)
+
+                    if let output = authCheckOutput {
+                        Text(output)
+                            .font(Typography.codeBlock)
+                            .foregroundColor(theme.sage)
+                            .padding(8)
+                            .background(theme.codeBackground)
+                            .clipShape(RoundedRectangle(cornerRadius: 4))
+                            .lineLimit(3)
+                    }
+                }
+            } else if isCheckingAuth {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .scaleEffect(0.7)
+                    Text("Checking auth on \(sshHost)...")
+                        .font(Typography.body)
+                        .foregroundColor(theme.primary)
+                }
+            } else {
+                VStack(spacing: 16) {
+                    Text("Claude CLI needs to be authenticated\non the remote server.")
+                        .font(Typography.body)
+                        .foregroundColor(theme.primary)
+                        .multilineTextAlignment(.center)
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("SSH into your server and authenticate:")
+                            .font(Typography.caption)
+                            .foregroundColor(theme.secondary)
+
+                        codeLabel("ssh \(sshUser)@\(sshHost)")
+                        codeLabel("claude auth login")
+
+                        Text("Or set the API key on the server:")
+                            .font(Typography.caption)
+                            .foregroundColor(theme.secondary)
+                            .padding(.top, 4)
+
+                        codeLabel("export ANTHROPIC_API_KEY=sk-ant-...")
+                    }
+                    .padding(12)
+                    .background(theme.surface)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+
+                    Button {
+                        checkRemoteAuth()
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "arrow.clockwise")
+                            Text("Check Again")
+                        }
+                        .font(Typography.bodyBold)
+                        .foregroundColor(theme.base)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 8)
+                        .background(theme.sky)
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                    }
+                    .buttonStyle(.plain)
+
+                    if let output = authCheckOutput {
+                        Text(output)
+                            .font(Typography.codeBlock)
+                            .foregroundColor(output.contains("Error") || output.contains("error") ? theme.rose : theme.secondary)
+                            .padding(8)
+                            .background(theme.codeBackground)
+                            .clipShape(RoundedRectangle(cornerRadius: 4))
+                            .lineLimit(3)
+                            .textSelection(.enabled)
+                    }
+                }
+            }
+        }
+        .onAppear { if !remoteAuthOK { checkRemoteAuth() } }
+    }
+
+    // MARK: - Step 4: Done
+
+    private var doneStep: some View {
         VStack(spacing: 16) {
             Image(systemName: "sparkles")
                 .font(.system(size: 40))
@@ -663,83 +602,27 @@ struct OnboardingView: View {
                 .font(.system(size: 20, weight: .semibold))
                 .foregroundColor(theme.bright)
 
-            Text("Here are the shortcuts you'll use most:")
-                .font(Typography.body)
-                .foregroundColor(theme.secondary)
-
-            VStack(alignment: .leading, spacing: 8) {
-                shortcutRow("Cmd+K", "Command Palette — find anything")
-                shortcutRow("Cmd+F", "Search conversation")
-                shortcutRow("Cmd+S", "Browse & resume sessions")
-                shortcutRow("Ctrl+V", "Vibe Coder — simplified mode")
-                shortcutRow("Tab", "Toggle dashboard sidebar")
-                shortcutRow("?", "All shortcuts")
+            VStack(spacing: 8) {
+                Text("Remote Conductor will SSH into")
+                    .font(Typography.body)
+                    .foregroundColor(theme.primary)
+                codeLabel("\(sshUser)@\(sshHost)")
+                Text("and run Claude there.")
+                    .font(Typography.body)
+                    .foregroundColor(theme.primary)
             }
 
-            Text("Type a message in the input bar to start your first conversation.")
-                .font(Typography.caption)
-                .foregroundColor(theme.muted)
-                .multilineTextAlignment(.center)
-                .padding(.top, 4)
-        }
-    }
-
-    // MARK: - System Action Confirmation Card
-
-    /// Explains what's about to happen before triggering any system dialog or external action.
-    /// Shows the command, why it needs access, and lets the user confirm or cancel.
-    private func systemActionCard(
-        icon: String,
-        title: String,
-        explanation: String,
-        command: String,
-        details: String,
-        confirmLabel: String,
-        cancelLabel: String,
-        onConfirm: @escaping () -> Void,
-        onCancel: @escaping () -> Void
-    ) -> some View {
-        VStack(spacing: 16) {
-            Image(systemName: icon)
-                .font(.system(size: 32))
-                .foregroundColor(theme.amber)
-
-            Text(title)
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundColor(theme.bright)
-
-            Text(explanation)
+            Text("Shortcuts you'll use most:")
                 .font(Typography.body)
-                .foregroundColor(theme.secondary)
-                .multilineTextAlignment(.center)
+                .foregroundColor(theme.primary)
+                .padding(.top, 8)
 
-            codeLabel(command)
-
-            Text(details)
-                .font(Typography.caption)
-                .foregroundColor(theme.muted)
-                .multilineTextAlignment(.center)
-                .lineSpacing(3)
-                .padding(.horizontal, 8)
-
-            HStack(spacing: 16) {
-                Button(cancelLabel) { onCancel() }
-                    .buttonStyle(.plain)
-                    .font(Typography.body)
-                    .foregroundColor(theme.muted)
-
-                Button {
-                    onConfirm()
-                } label: {
-                    Text(confirmLabel)
-                        .font(Typography.bodyBold)
-                        .foregroundColor(theme.base)
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 8)
-                        .background(theme.sky)
-                        .clipShape(RoundedRectangle(cornerRadius: 6))
-                }
-                .buttonStyle(.plain)
+            VStack(alignment: .leading, spacing: 8) {
+                shortcutRow("Cmd+K", "Command Palette")
+                shortcutRow("Cmd+F", "Search conversation")
+                shortcutRow("Cmd+S", "Browse sessions")
+                shortcutRow("Tab", "Toggle sidebar")
+                shortcutRow("?", "All shortcuts")
             }
         }
     }
@@ -774,215 +657,226 @@ struct OnboardingView: View {
             .textSelection(.enabled)
     }
 
-    private func installOption(title: String, detail: String, code: String? = nil, action: (() -> Void)? = nil, buttonLabel: String? = nil) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title)
-                .font(Typography.bodyBold)
-                .foregroundColor(theme.primary)
+    // MARK: - Load Existing Config
 
-            Text(detail)
-                .font(Typography.caption)
-                .foregroundColor(theme.muted)
-
-            if let code = code {
-                codeLabel(code)
-            }
-
-            if let buttonLabel = buttonLabel, let action = action {
-                Button(action: action) {
-                    Text(buttonLabel)
-                        .font(Typography.caption)
-                        .foregroundColor(theme.sky)
-                }
-                .buttonStyle(.plain)
-            }
-        }
+    private func loadExistingConfig() {
+        let configPath = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".conductor-remote.json").path
+        guard FileManager.default.fileExists(atPath: configPath),
+              let data = FileManager.default.contents(atPath: configPath),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let host = json["host"] as? String,
+              let user = json["user"] as? String else { return }
+        sshHost = host
+        sshUser = user
+        if let path = json["remotePath"] as? String { sshRemotePath = path }
     }
 
-    private func authOption(title: String, detail: String, code: String, buttonLabel: String?, action: (() -> Void)?) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title)
-                .font(Typography.bodyBold)
-                .foregroundColor(theme.primary)
+    // MARK: - Tailscale Check
 
-            Text(detail)
-                .font(Typography.caption)
-                .foregroundColor(theme.muted)
+    private func checkTailscale() {
+        isCheckingTailscale = true
+        tailscaleStatus = nil
 
-            codeLabel(code)
-
-            if let buttonLabel = buttonLabel, let action = action {
-                Button(action: action) {
-                    Text(buttonLabel)
-                        .font(Typography.caption)
-                        .foregroundColor(theme.sky)
-                }
-                .buttonStyle(.plain)
-                .padding(.top, 2)
-            }
-        }
-    }
-
-    // MARK: - Detection & Actions
-
-    private func runAllChecks() {
-        detectNode()
-        detectCLI()
-        checkAuth()
-    }
-
-    private func detectNode() {
-        Task {
-            let result = await runCommand("/usr/bin/env", arguments: ["node", "--version"])
-            await MainActor.run {
-                if let output = result.output, !output.isEmpty, result.exitCode == 0 {
-                    nodeFound = true
-                    nodeVersion = output.trimmingCharacters(in: .whitespacesAndNewlines)
-                } else {
-                    // Also check common paths directly
-                    let paths = ["/usr/local/bin/node", "/opt/homebrew/bin/node"]
-                    for path in paths {
-                        if FileManager.default.fileExists(atPath: path) {
-                            nodeFound = true
-                            nodeVersion = "Found at \(path)"
-                            return
-                        }
-                    }
-                    nodeFound = false
-                    nodeVersion = nil
-                }
-            }
-        }
-    }
-
-    private func detectCLI() {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        // Find tailscale CLI
         let candidates = [
-            "\(home)/.local/bin/claude",
-            "/usr/local/bin/claude",
-            "/opt/homebrew/bin/claude"
+            "/usr/local/bin/tailscale",
+            "/opt/homebrew/bin/tailscale",
+            "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
         ]
-        for path in candidates {
-            if FileManager.default.fileExists(atPath: path) {
-                cliFound = true
-                cliPath = path
-                // Get version
-                Task {
-                    let result = await runCommand(path, arguments: ["--version"])
-                    await MainActor.run {
-                        if let output = result.output {
-                            cliVersion = output.trimmingCharacters(in: .whitespacesAndNewlines)
+        let tailscalePath = candidates.first { FileManager.default.fileExists(atPath: $0) }
+
+        // Also check if the app bundle exists (even if CLI path differs)
+        let appExists = FileManager.default.fileExists(atPath: "/Applications/Tailscale.app")
+
+        if tailscalePath == nil && !appExists {
+            isCheckingTailscale = false
+            tailscaleInstalled = false
+            tailscaleConnected = false
+            tailscaleStatus = "Tailscale not found"
+            return
+        }
+
+        tailscaleInstalled = true
+
+        Task {
+            // Try CLI status first
+            if let path = tailscalePath {
+                let result = await runLocalCommand(path, arguments: ["status", "--json"])
+                await MainActor.run {
+                    isCheckingTailscale = false
+                    if result.exitCode == 0, let output = result.output, !output.isEmpty {
+                        // Parse JSON to check BackendState
+                        if let data = output.data(using: .utf8),
+                           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                           let backendState = json["BackendState"] as? String {
+                            if backendState == "Running" {
+                                tailscaleConnected = true
+                                tailscaleStatus = "Tailscale is running"
+                                // Try to get the IP
+                                if let selfNode = json["Self"] as? [String: Any],
+                                   let addrs = selfNode["TailscaleIPs"] as? [String],
+                                   let ip = addrs.first {
+                                    tailscaleStatus = "Connected — \(ip)"
+                                }
+                            } else {
+                                tailscaleConnected = false
+                                tailscaleStatus = "State: \(backendState)"
+                            }
+                        } else {
+                            // Non-JSON output, check for common patterns
+                            tailscaleConnected = !output.contains("stopped") && !output.contains("not running")
+                            tailscaleStatus = output.trimmingCharacters(in: .whitespacesAndNewlines)
+                                .components(separatedBy: "\n").first
                         }
+                    } else {
+                        tailscaleConnected = false
+                        tailscaleStatus = result.error?.trimmingCharacters(in: .whitespacesAndNewlines)
+                            ?? "Could not get status"
                     }
                 }
-                return
-            }
-        }
-        cliFound = false
-        cliPath = nil
-        cliVersion = nil
-    }
-
-    private func installCLI() {
-        isInstallingCLI = true
-        installError = nil
-        installOutput = nil
-
-        Task {
-            let result = await runCommand("/usr/bin/env", arguments: ["npm", "install", "-g", "@anthropic-ai/claude-code"])
-            await MainActor.run {
-                isInstallingCLI = false
-                if result.exitCode == 0 {
-                    installOutput = result.output
-                    detectCLI()
-                } else {
-                    installError = result.error ?? result.output ?? "Unknown error"
-                }
-            }
-        }
-    }
-
-    private func checkAuth() {
-        guard cliFound, let path = cliPath else { return }
-        isCheckingAuth = true
-
-        Task {
-            // Check if claude auth is configured by running `claude auth status`
-            let result = await runCommand(path, arguments: ["auth", "status"])
-            await MainActor.run {
-                isCheckingAuth = false
-                if result.exitCode == 0, let output = result.output,
-                   output.contains("authenticated") || output.contains("Logged in") || output.contains("API key") {
-                    isAuthenticated = true
-                } else {
-                    // Also check for ANTHROPIC_API_KEY env var
-                    if ProcessInfo.processInfo.environment["ANTHROPIC_API_KEY"] != nil {
-                        isAuthenticated = true
+            } else {
+                // No CLI but app exists — check if the app is running
+                let result = await runLocalCommand("/usr/bin/pgrep", arguments: ["-x", "Tailscale"])
+                await MainActor.run {
+                    isCheckingTailscale = false
+                    if result.exitCode == 0 {
+                        tailscaleConnected = true
+                        tailscaleStatus = "Tailscale app is running"
+                    } else {
+                        tailscaleConnected = false
+                        tailscaleStatus = "Tailscale app is not running"
                     }
                 }
             }
         }
     }
 
-    private func runTestPrompt() {
-        guard let path = cliPath else { return }
-        isRunningTest = true
-        testOutput = nil
-
-        Task {
-            let result = await runCommand(path, arguments: [
-                "-p", "Reply with exactly: Conductor setup successful",
-                "--output-format", "text",
-                "--dangerously-skip-permissions"
-            ])
-            await MainActor.run {
-                isRunningTest = false
-                if result.exitCode == 0, let output = result.output {
-                    testOutput = output.trimmingCharacters(in: .whitespacesAndNewlines)
-                    testPassed = true
-                    isAuthenticated = true
-                } else {
-                    testOutput = "Error: \(result.error ?? result.output ?? "Claude CLI did not respond")"
-                    testPassed = false
-                }
-            }
-        }
-    }
-
-    private func openTerminalWithCommand(_ command: String) {
-        let script = """
-        tell application "Terminal"
-            activate
-            do script "\(command)"
-        end tell
-        """
-        if let appleScript = NSAppleScript(source: script) {
-            var error: NSDictionary?
-            appleScript.executeAndReturnError(&error)
-        }
-    }
-
-    // MARK: - Shell Command Runner
-
-    private func runCommand(_ path: String, arguments: [String]) async -> CommandResult {
+    private func runLocalCommand(_ path: String, arguments: [String]) async -> CommandResult {
         await withCheckedContinuation { continuation in
             let proc = Process()
             proc.executableURL = URL(fileURLWithPath: path)
             proc.arguments = arguments
 
-            // Inherit PATH so node/npm are findable
-            var env = ProcessInfo.processInfo.environment
-            let home = FileManager.default.homeDirectoryForCurrentUser.path
-            let extraPaths = [
-                "\(home)/.local/bin",
-                "/usr/local/bin",
-                "/opt/homebrew/bin",
-                "\(home)/.nvm/versions/node/*/bin"  // nvm users
-            ]
-            if let existingPath = env["PATH"] {
-                env["PATH"] = extraPaths.joined(separator: ":") + ":" + existingPath
+            let stdout = Pipe()
+            let stderr = Pipe()
+            proc.standardOutput = stdout
+            proc.standardError = stderr
+
+            proc.terminationHandler = { process in
+                let outData = stdout.fileHandleForReading.readDataToEndOfFile()
+                let errData = stderr.fileHandleForReading.readDataToEndOfFile()
+                continuation.resume(returning: CommandResult(
+                    exitCode: Int(process.terminationStatus),
+                    output: String(data: outData, encoding: .utf8),
+                    error: String(data: errData, encoding: .utf8)
+                ))
             }
-            proc.environment = env
+
+            do {
+                try proc.run()
+            } catch {
+                continuation.resume(returning: CommandResult(
+                    exitCode: -1,
+                    output: nil,
+                    error: error.localizedDescription
+                ))
+            }
+        }
+    }
+
+    // MARK: - SSH Actions
+
+    private func saveConfig() {
+        let config: [String: Any] = [
+            "host": sshHost,
+            "user": sshUser,
+            "remotePath": sshRemotePath.isEmpty ? "~" : sshRemotePath
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: config, options: .prettyPrinted) else { return }
+        let configPath = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".conductor-remote.json").path
+        FileManager.default.createFile(atPath: configPath, contents: data)
+    }
+
+    private func testSSHConnection() {
+        guard !sshHost.isEmpty, !sshUser.isEmpty else { return }
+        isTesting = true
+        sshTestOutput = nil
+        sshTestPassed = false
+
+        Task {
+            let result = await runSSH("echo 'SSH connection successful' && hostname")
+            await MainActor.run {
+                isTesting = false
+                if result.exitCode == 0, let output = result.output, !output.isEmpty {
+                    sshTestPassed = true
+                    sshTestOutput = output.trimmingCharacters(in: .whitespacesAndNewlines)
+                    saveConfig()
+                } else {
+                    sshTestPassed = false
+                    sshTestOutput = "Error: \(result.error ?? result.output ?? "Could not connect")"
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                }
+            }
+        }
+    }
+
+    private func checkRemoteCLI() {
+        isCheckingCLI = true
+        cliCheckOutput = nil
+        remoteCLIFound = false
+
+        Task {
+            let result = await runSSH("which claude && claude --version")
+            await MainActor.run {
+                isCheckingCLI = false
+                if result.exitCode == 0, let output = result.output, !output.isEmpty {
+                    remoteCLIFound = true
+                    remoteCLIVersion = output.trimmingCharacters(in: .whitespacesAndNewlines)
+                } else {
+                    remoteCLIFound = false
+                    cliCheckOutput = result.error ?? result.output ?? "claude not found on server"
+                }
+            }
+        }
+    }
+
+    private func checkRemoteAuth() {
+        isCheckingAuth = true
+        authCheckOutput = nil
+        remoteAuthOK = false
+
+        Task {
+            let result = await runSSH("claude auth status 2>&1")
+            await MainActor.run {
+                isCheckingAuth = false
+                let output = (result.output ?? "") + (result.error ?? "")
+                let trimmed = output.trimmingCharacters(in: .whitespacesAndNewlines)
+                if result.exitCode == 0,
+                   trimmed.contains("authenticated") || trimmed.contains("Logged in") || trimmed.contains("API key") || trimmed.contains("Active") {
+                    remoteAuthOK = true
+                    authCheckOutput = trimmed
+                } else {
+                    remoteAuthOK = false
+                    authCheckOutput = trimmed.isEmpty ? "Not authenticated" : trimmed
+                }
+            }
+        }
+    }
+
+    // MARK: - SSH Command Runner
+
+    private func runSSH(_ command: String) async -> CommandResult {
+        await withCheckedContinuation { continuation in
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
+            proc.arguments = [
+                "-o", "StrictHostKeyChecking=no",
+                "-o", "ConnectTimeout=10",
+                "\(sshUser)@\(sshHost)",
+                command
+            ]
 
             let stdout = Pipe()
             let stderr = Pipe()

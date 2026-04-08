@@ -104,18 +104,21 @@ final class ThemeEngine: ObservableObject {
     }
 
     /// Shift foreground colors: light at l=0, dark at l=1
+    /// Uses an ease-out curve so text stays bright longer in dark→mid range,
+    /// preventing the washed-out contrast collapse at mid-luminance.
     private func shiftForeground(_ hsl: HSLColor, luminance l: Double) -> Color {
-        let darkModeL = hsl.lightness           // e.g., 0.81 for primary
-        let lightModeL = 1.0 - darkModeL + 0.05 // e.g., 0.24 for primary in light mode
-        let newL = darkModeL + (lightModeL - darkModeL) * l
-        return hsl.withLightness(min(0.95, max(0.10, newL))).color
+        let darkModeL = hsl.lightness           // e.g., 0.88 for primary
+        let lightModeL = 1.0 - darkModeL + 0.05 // e.g., 0.17 for primary in light mode
+        // Ease-out: text holds bright longer before dropping toward light-mode values
+        let eased = 1.0 - pow(1.0 - l, 0.5)  // slow start, fast finish
+        let newL = darkModeL + (lightModeL - darkModeL) * eased
+        return hsl.withLightness(min(0.97, max(0.10, newL))).color
     }
 
     /// Signal colors shift minimally — just enough to maintain contrast
     private func shiftSignal(_ hsl: HSLColor, luminance l: Double) -> Color {
-        // Reduce saturation slightly in light mode, shift lightness just -10%
-        let newL = hsl.lightness - (l * 0.15) // Darken slightly in light mode
-        let newS = hsl.saturation + (l * 0.05) // Slightly more saturated in light mode
-        return HSLColor(h: hsl.hue, s: min(1, newS), l: max(0.25, min(0.75, newL))).color
+        let newL = hsl.lightness - (l * 0.20) // Darken more in light mode for contrast
+        let newS = hsl.saturation + (l * 0.08) // More saturated in light mode
+        return HSLColor(h: hsl.hue, s: min(1, newS), l: max(0.30, min(0.80, newL))).color
     }
 }

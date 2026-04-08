@@ -440,6 +440,34 @@ final class ClaudeProcess: ObservableObject {
 
         proc.arguments = args
 
+        // MARK: Remote SSH Mode
+        // Check if ~/.conductor-remote.json exists for remote execution
+        let remoteConfigPath = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".conductor-remote.json").path
+        var isRemoteMode = false
+
+        if FileManager.default.fileExists(atPath: remoteConfigPath),
+           let configData = FileManager.default.contents(atPath: remoteConfigPath),
+           let json = try? JSONSerialization.jsonObject(with: configData) as? [String: Any],
+           let host = json["host"] as? String,
+           let user = json["user"] as? String {
+            let remotePath = (json["remotePath"] as? String) ?? "~"
+
+            // Shell-escape each argument for embedding in SSH command string
+            let escapedArgs = args.map { arg -> String in
+                if arg.rangeOfCharacter(from: CharacterSet(charactersIn: " '\"\\$`!#&|;(){}[]<>?*~")) != nil {
+                    return "'" + arg.replacingOccurrences(of: "'", with: "'\\''") + "'"
+                }
+                return arg
+            }
+            let remoteCommand = "cd \(remotePath) && claude \(escapedArgs.joined(separator: " "))"
+
+            proc.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
+            proc.arguments = ["-o", "StrictHostKeyChecking=no", "\(user)@\(host)", remoteCommand]
+            isRemoteMode = true
+            print("[ClaudeProcess] Remote SSH mode: \(user)@\(host) (path: \(remotePath))")
+        }
+
         // Environment
         var env = ProcessInfo.processInfo.environment
         env.removeValue(forKey: "CLAUDECODE")
@@ -456,7 +484,7 @@ final class ClaudeProcess: ObservableObject {
 
         proc.environment = env
 
-        if let dir = workingDirectory {
+        if !isRemoteMode, let dir = workingDirectory {
             proc.currentDirectoryURL = URL(fileURLWithPath: dir)
         }
 

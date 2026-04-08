@@ -71,24 +71,24 @@ struct ColorPalette {
     // MARK: Background Tiers (darkest to lightest at default luminance)
     // These shift dramatically with luminance
 
-    static let base      = HSLColor(h: 230, s: 0.08, l: 0.11)   // #1A1B1E
-    static let surface   = HSLColor(h: 230, s: 0.06, l: 0.14)   // #222327
-    static let elevated  = HSLColor(h: 230, s: 0.06, l: 0.17)   // #2A2B30
-    static let overlay   = HSLColor(h: 230, s: 0.06, l: 0.21)   // #32333A
+    static let base      = HSLColor(h: 230, s: 0.10, l: 0.07)   // Near-black
+    static let surface   = HSLColor(h: 230, s: 0.08, l: 0.10)   // Very dark
+    static let elevated  = HSLColor(h: 230, s: 0.08, l: 0.13)   // Dark modal bg
+    static let overlay   = HSLColor(h: 230, s: 0.07, l: 0.17)   // Slightly lifted
 
     // MARK: Foreground Tiers (dimmest to brightest)
 
-    static let muted     = HSLColor(h: 225, s: 0.06, l: 0.39)   // #5C5F6A
-    static let secondary = HSLColor(h: 225, s: 0.10, l: 0.58)   // #8B8FA0
-    static let primary   = HSLColor(h: 225, s: 0.12, l: 0.81)   // #C8CCD8
-    static let bright    = HSLColor(h: 225, s: 0.16, l: 0.93)   // #E8ECF4
+    static let muted     = HSLColor(h: 220, s: 0.08, l: 0.55)   // Subdued but readable
+    static let secondary = HSLColor(h: 220, s: 0.10, l: 0.75)   // Clear secondary text
+    static let primary   = HSLColor(h: 0,   s: 0.00, l: 1.00)   // White
+    static let bright    = HSLColor(h: 0,   s: 0.00, l: 1.00)   // White
 
     // MARK: Signal Colors (shift minimally with luminance)
 
-    static let sky       = HSLColor(h: 207, s: 0.58, l: 0.69)   // #7EB8E0
-    static let sage      = HSLColor(h: 145, s: 0.30, l: 0.65)   // #8BBF9F
-    static let sand      = HSLColor(h: 30,  s: 0.45, l: 0.71)   // #D4B896
-    static let rose      = HSLColor(h: 0,   s: 0.35, l: 0.62)   // #C47A7A
-    static let lavender  = HSLColor(h: 265, s: 0.30, l: 0.68)   // #A594C8
-    static let amber     = HSLColor(h: 37,  s: 0.55, l: 0.60)   // #D4A85C
+    static let sky       = HSLColor(h: 207, s: 0.72, l: 0.72)   // Punchier blue
+    static let sage      = HSLColor(h: 145, s: 0.44, l: 0.68)   // Richer green
+    static let sand      = HSLColor(h: 30,  s: 0.58, l: 0.73)   // Warmer sand
+    static let rose      = HSLColor(h: 0,   s: 0.50, l: 0.66)   // Stronger red
+    static let lavender  = HSLColor(h: 265, s: 0.44, l: 0.72)   // Richer purple
+    static let amber     = HSLColor(h: 37,  s: 0.68, l: 0.65)   // Richer amber
 }
